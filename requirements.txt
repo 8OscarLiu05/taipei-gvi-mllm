@@ -1,0 +1,13 @@
+duckdb
+pandas
+pyarrow
+requests
+scipy
+statsmodels
+matplotlib
+tabulate
+pillow
+fonttools
+# 以下两项仅运行分割模型时需要
+torch
+transformers

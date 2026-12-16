@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>绿视率人工标注</title>
+<style>
+  :root { --bg:#f6f7f5; --fg:#1d2320; --muted:#68716c; --card:#fff; --line:#d9ded9;
+          --tree:#1f9d55; --grass:#d4b106; --accent:#2563eb; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 "Microsoft YaHei", system-ui, sans-serif; }
+  header { display:flex; align-items:center; gap:16px; padding:10px 18px; background:var(--card); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  h1 { font-size:17px; margin:0; }
+  .prog { color:var(--muted); }
+  .bar { flex:1; min-width:120px; height:6px; background:var(--line); border-radius:3px; overflow:hidden; }
+  .bar > i { display:block; height:100%; background:var(--accent); width:0; }
+  main { display:grid; grid-template-columns: 1fr 280px; gap:16px; padding:16px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  #wrap { position:relative; background:#000; border-radius:8px; overflow:hidden; user-select:none; touch-action:none; }
+  #wrap img { display:block; width:100%; height:auto; }
+  #wrap canvas { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; }
+  aside { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px; align-self:start; }
+  .tools { display:grid; gap:8px; margin-bottom:12px; }
+  button { font:inherit; padding:8px 10px; border:1px solid var(--line); background:#fff; border-radius:6px; cursor:pointer; text-align:left; }
+  button.on { outline:3px solid var(--accent); outline-offset:-1px; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); text-align:center; font-weight:600; }
+  .sw { display:inline-block; width:12px; height:12px; border-radius:50%; margin-right:6px; vertical-align:-1px; }
+  .stat { margin:10px 0; padding:10px; background:var(--bg); border-radius:6px; }
+  .stat b { font-size:18px; }
+  label { display:block; margin:6px 0; }
+  .help { color:var(--muted); font-size:13px; margin-top:12px; }
+  kbd { background:var(--bg); border:1px solid var(--line); border-radius:3px; padding:0 4px; font-size:12px; }
+  .row { display:flex; gap:8px; }
+  .row button { flex:1; text-align:center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>绿视率人工标注（网格计点法）</h1>
+  <span class="prog" id="prog">加载中…</span>
+  <div class="bar"><i id="barfill"></i></div>
+</header>
+<main>
+  <div id="wrap"><img id="img" alt="街景"><canvas id="cv"></canvas></div>
+  <aside>
+    <div class="tools">
+      <button id="t1" class="on"><span class="sw" style="background:var(--tree)"></span>乔木 / 灌木 <kbd>1</kbd></button>
+      <button id="t2"><span class="sw" style="background:var(--grass)"></span>草地 / 地被植物 <kbd>2</kbd></button>
+      <button id="t0"><span class="sw" style="background:#fff;border:1px solid #999"></span>橡皮（取消） <kbd>E</kbd></button>
+    </div>
+    <label>画笔大小 <input type="range" id="brush" min="0" max="4" value="1"> <span id="bv"></span></label>
+    <div class="stat">
+      乔灌木 <b id="pt">0</b>%　草地 <b id="pg">0</b>%<br>
+      <small id="cnt"></small>
+    </div>
+    <label><input type="checkbox" id="unsure"> 图片太暗、太糊，无法判断</label>
+    <div class="row" style="margin-top:10px">
+      <button id="prev">← 上一张</button>
+      <button id="clear">清空</button>
+    </div>
+    <div style="margin-top:8px"><button class="primary" id="save" style="width:100%">保存并下一张 <kbd style="color:#000">Enter</kbd></button></div>
+    <div class="help">
+      用鼠标按住拖动，把<b>落在植物上</b>的点涂上颜色；没涂的点就算"非植被"。<br>
+      只涂真实的植物：绿色墙面、招牌、车不算。<br>
+      进度自动保存，关掉页面下次会接着标。
+    </div>
+  </aside>
+</main>
+<script>
+const COLS = 24, ROWS = 16, N = COLS * ROWS;
+const img = document.getElementById('img'), cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+let order = [], done = {}, idx = 0, labels = new Uint8Array(N), tool = 1, brush = 1, painting = false, t0 = 0;
+const brushNames = ['单点', '小', '中', '大', '特大'];
+
+function pts() {
+  const w = cv.width, h = cv.height, a = [];
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++)
+    a.push([(c + 0.5) * w / COLS, (r + 0.5) * h / ROWS]);
+  return a;
+}
+function draw() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const P = pts(), rad = Math.max(3, cv.width / 220);
+  P.forEach(([x, y], i) => {
+    ctx.beginPath(); ctx.arc(x, y, labels[i] ? rad * 1.5 : rad, 0, 7);
+    ctx.fillStyle = labels[i] === 1 ? '#1f9d55' : labels[i] === 2 ? '#d4b106' : 'rgba(255,255,255,.85)';
+    ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.stroke();
+  });
+  const nt = labels.filter(v => v === 1).length, ng = labels.filter(v => v === 2).length;
+  document.getElementById('pt').textContent = (nt / N * 100).toFixed(1);
+  document.getElementById('pg').textContent = (ng / N * 100).toFixed(1);
+  document.getElementById('cnt').textContent = `共 ${N} 个点：乔灌木 ${nt}，草地 ${ng}`;
+}
+function paintAt(ev) {
+  const rect = cv.getBoundingClientRect();
+  const x = (ev.clientX - rect.left) * cv.width / rect.width, y = (ev.clientY - rect.top) * cv.height / rect.height;
+  const cw = cv.width / COLS, ch = cv.height / ROWS;
+  const c0 = Math.floor(x / cw), r0 = Math.floor(y / ch), k = brush;
+  for (let r = r0 - k; r <= r0 + k; r++) for (let c = c0 - k; c <= c0 + k; c++) {
+    if (r < 0 || c < 0 || r >= ROWS || c >= COLS) continue;
+    if (k > 0 && Math.hypot(c - c0, r - r0) > k + 0.3) continue;
+    labels[r * COLS + c] = tool;
+  }
+  draw();
+}
+cv.addEventListener('pointerdown', e => { painting = true; cv.setPointerCapture(e.pointerId); paintAt(e); });
+cv.addEventListener('pointermove', e => { if (painting) paintAt(e); });
+cv.addEventListener('pointerup', () => painting = false);
+function setTool(t) { tool = t; ['t0', 't1', 't2'].forEach(id => document.getElementById(id).classList.toggle('on', id === 't' + t)); }
+document.getElementById('t1').onclick = () => setTool(1);
+document.getElementById('t2').onclick = () => setTool(2);
+document.getElementById('t0').onclick = () => setTool(0);
+const br = document.getElementById('brush'), bv = document.getElementById('bv');
+br.oninput = () => { brush = +br.value; bv.textContent = brushNames[brush]; }; br.oninput();
+document.getElementById('clear').onclick = () => { labels.fill(0); draw(); };
+document.getElementById('prev').onclick = () => { if (idx > 0) load(idx - 1); };
+document.getElementById('save').onclick = save;
+document.addEventListener('keydown', e => {
+  if (e.key === '1') setTool(1); else if (e.key === '2') setTool(2);
+  else if (e.key === 'e' || e.key === 'E') setTool(0); else if (e.key === 'Enter') save();
+});
+function fit() { cv.width = img.naturalWidth; cv.height = img.naturalHeight; draw(); }
+function load(i) {
+  idx = i; const u = order[i];
+  labels = new Uint8Array(N);
+  if (done[u]) { done[u].labels.forEach((v, j) => labels[j] = v); }
+  document.getElementById('unsure').checked = !!(done[u] && done[u].unsure);
+  img.onload = fit; img.src = '/img/' + u; t0 = Date.now();
+  const n = Object.keys(done).length;
+  document.getElementById('prog').textContent = `第 ${i + 1} / ${order.length} 张　已完成 ${n} 张` + (done[u] ? '　（这张已标注过，修改后保存会覆盖）' : '');
+  document.getElementById('barfill').style.width = (n / order.length * 100) + '%';
+}
+async function save() {
+  const u = order[idx];
+  const rec = { uuid: u, grid: [COLS, ROWS], labels: Array.from(labels),
+    trees_shrubs: labels.filter(v => v === 1).length / N * 100, grass_ground: labels.filter(v => v === 2).length / N * 100,
+    unsure: document.getElementById('unsure').checked, seconds: Math.round((Date.now() - t0) / 1000), saved_at: new Date().toISOString() };
+  const r = await fetch('/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rec) });
+  if (!r.ok) { alert('保存失败，请确认标注程序还在运行'); return; }
+  done[u] = rec;
+  // 重新从服务器读取进度，避免多个窗口同时打开时把别处标过的图又显示出来
+  try { const s = await (await fetch('/api/state')).json(); done = s.done; } catch (e) {}
+  let next = order.findIndex((x, j) => j > idx && !done[x]);
+  if (next < 0) next = order.findIndex(x => !done[x]);
+  if (next < 0) { document.getElementById('prog').textContent = '全部完成，谢谢！可以关闭页面了。'; document.getElementById('barfill').style.width = '100%'; return; }
+  load(next);
+}
+fetch('/api/state').then(r => r.json()).then(s => {
+  order = s.order; done = s.done;
+  const first = order.findIndex(x => !done[x]);
+  load(first < 0 ? 0 : first);
+});
+</script>
+</body>
+</html>

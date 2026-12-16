@@ -1,0 +1,6 @@
+.env
+data_raw/
+images/
+images_2048/
+__pycache__/
+*.log
