@@ -91,7 +91,7 @@ for i, s in enumerate(["5 类拍摄\n情境", "白天常规\n分 4 档", "每序
 
 # ============================================================== (e) 准确性检验
 ex, ey, ew, eh = 2.0, 2.0, 50.0, 48.0
-module(ex, ey, ew, eh, "e", "(e) 准确性检验（结果见 4.2 节）")
+module(ex, ey, ew, eh, "e", "(e) 准确性检验（4.2、4.3 节）")
 gw = 18.0; gh = gw * im.height / im.width
 gx0, gy0 = ex + 3.0, 34.5 - gh / 2
 ax.imshow(np.asarray(im), extent=(gx0, gx0 + gw, gy0, gy0 + gh), zorder=2, interpolation="lanczos")
@@ -100,9 +100,9 @@ X, Y = np.meshgrid(xs, ys)
 ax.scatter(X.ravel(), Y.ravel(), s=.3, c="white", edgecolors="none", zorder=3)
 ax.add_patch(Rectangle((gx0, gy0), gw, gh, fc="none", ec="#777777", lw=.4, zorder=4))
 T(gx0 + gw / 2, gy0 - 2.8, "24×16 网格计点", 6.8)
-steps = ["分层子样本 200 张", "逐点判读，盲标", "相对人工参照的\nMAE、偏差、CCC", "线性校准"]
-bx_, bwid = ex + 24.0, 23.0
-ycent = [43.0, 34.5, 24.5, 14.5]; hts = [5.6, 5.6, 8.0, 5.6]
+steps = ["分层子样本 200 张", "逐点判读", "整图尺度：MAE、\nCCC，线性校准", "观测点尺度：\n查准率、查全率"]
+bx_, bwid = ex + 23.2, 25.2
+ycent = [43.0, 34.5, 24.5, 12.8]; hts = [5.6, 5.6, 8.0, 8.0]
 for i, (s, yc, hh) in enumerate(zip(steps, ycent, hts)):
     box(bx_, yc - hh / 2, bwid, hh, s, "e", fc="white")
     if i: arr(bx_ + bwid / 2, ycent[i - 1] - hts[i - 1] / 2, bx_ + bwid / 2, yc + hh / 2)
@@ -146,12 +146,12 @@ table_module(38.0, 38.0, "c", "(c) 一致性、稳定性与规模效应", [
     ("模型估计与分割参照", "MAE、偏差、CCC", "与成熟方法是否一致"),
     ("同一图像 3 次估计", "ICC(1,1)、图内标准差", "重复调用是否稳定"),
     ("两个分割模型之间", "MAE、CCC", "偏离是否超出方法分歧"),
-    ("同厂商轻量与旗舰", "MAE、CCC、单位成本", "规模能否提升一致性"),
+    ("同厂商轻量与旗舰", "MAE、CCC、单位成本", "高价能否换来更准"),
 ])
 table_module(2.0, 32.0, "d", "(d) 情境效应、空间一致性与成本", [
     ("情境组与绿视率档", "分组偏差、绝对差回归", "不利情境是否放大偏离"),
     ("50 m 网格聚合", "Spearman ρ、Jaccard", "能否识别缺绿街段"),
-    ("token 用量与单价", "元/千张、响应时间", "大规模应用的成本"),
+    ("三类测量方法", "费用、时间、技术门槛", "省下了什么成本"),
 ])
 
 # ============================================================== 模块间箭头

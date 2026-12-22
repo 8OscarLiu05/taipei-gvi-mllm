@@ -1,7 +1,7 @@
 """论文图 2—7（按正文首次出现顺序编号；图 1 见 11a_fig1_framework.py，图 8 案例图见 18_case_figure.py）。
 样式见 fig_style.py（字体、配色、尺寸、版式检查与 PNG/PDF/TIFF 导出），地图要素见 fig_basemap.py。
-图 2 研究区与样本；图 3 散点（六边形分箱）与 Bland–Altman；图 4 成本与一致性；
-图 5 重复调用稳定性（经验累积分布）；图 6 分组偏差热力图；图 7 50 m 网格地图。
+图 2 研究区与样本；图 3 散点（六边形分箱）与 Bland–Altman；图 5 成本与准确性；
+（图 4 观测点示例由 29_points_figure.py 绘制）；图 6 分组偏差热力图；图 7 50 m 网格地图。
 每幅图保存前都做包围盒检测，文字重叠、越界或压到其他子图时报错。"""
 import numpy as np, pandas as pd
 import matplotlib.pyplot as plt
@@ -85,47 +85,28 @@ cax = fig.add_axes([0.915, 0.25, 0.012, 0.5]); cb = fig.colorbar(hb, cax=cax); c
 save(fig, "fig3_agreement")
 
 # =====================================================================
-# 图 4 成本与一致性
+# 图 5 三类方法中两类自动方法的成本与准确性（相对人工参照，199 张；人工耗时见表 5）
 # =====================================================================
-fig, a = plt.subplots(figsize=(SINGLE, 6.6 * CM))
-pts = {}
-for k in ks:
-    c = T6.loc[MODEL_NAME[k], "每千张费用_元"]; r = T2.loc[MODEL_NAME[k]]
-    lo, hi = [float(v) for v in r.MAE_CI.strip("[]").split(",")]
-    a.errorbar(c, r.MAE, yerr=[[r.MAE - lo], [hi - r.MAE]], fmt=MODEL_MARKER[k], ms=5, mfc=MODEL_COLOR[k], mec=MODEL_EDGE[k],
-               mew=0.75, ecolor=MODEL_EDGE[k], elinewidth=LW_LINE, capsize=2, capthick=LW_LINE, zorder=3)
-    pts[k] = (c, r.MAE)
+A = pd.read_csv(T / "T18_gt_accuracy.csv"); A = A[(A.样本 == "全部") & (A.口径 == "乔灌木")].set_index("方法")
+A1 = pd.read_csv(T / "T33_single_call_accuracy.csv").set_index("方法").rename(columns={"单次MAE": "MAE"})
+A = pd.concat([A.loc[["Mask2Former", "SegFormer-B5"], ["MAE", "MAE_lo", "MAE_hi"]], A1[["MAE", "MAE_lo", "MAE_hi"]]])   # 大模型用单次调用，与费用口径一致
+TM = pd.read_csv(T / "T28_seg_timing.csv").set_index("模型").每千张_小时
+elec = TM * 0.065 * 0.6                                  # 电费：整机 65 W，0.6 元/(kW·h)
+fig, a = plt.subplots(figsize=(DOUBLE * 0.72, 6.8 * CM)); pts = {}
+items = [("Mask2Former", elec["Mask2Former"], SEG_COLOR, SEG_COLOR, "P"), ("SegFormer-B5", elec["SegFormer-B5"], SEG2_COLOR, "#5f5f5f", "X")] + \
+        [(MODEL_NAME[k], T6.loc[MODEL_NAME[k], "每千张费用_元"], MODEL_COLOR[k], MODEL_EDGE[k], MODEL_MARKER[k]) for k in ks]
+off = {"Mask2Former": (0, 32, "center"), "SegFormer-B5": (9, -15, "left"), "豆包 2.1 Lite": (8, -14, "left"), "豆包 2.1 Pro": (-9, 10, "right"), "GLM-5.3-Flash": (-9, -4, "right"), "GLM-5.4": (-9, -14, "right")}
+for nm, c, fc, ec, mk in items:
+    r = A.loc[nm]; lo, hi = r.MAE_lo, r.MAE_hi
+    a.errorbar(c, r.MAE, yerr=[[r.MAE - lo], [hi - r.MAE]], fmt=mk, ms=5.5, mfc=fc, mec=ec, mew=0.75, ecolor=ec, elinewidth=LW_LINE, capsize=2, capthick=LW_LINE, zorder=3)
+    pts[nm] = (c, r.MAE); dx, dy, ha = off[nm]
+    a.annotate(f"{nm}\n{c:.2f} 元/千张", pts[nm], xytext=(dx, dy), textcoords="offset points", ha=ha, va="center", fontsize=FS_SMALL, color=ec, linespacing=1.2)
 for k0, k1 in [("doubao_lite", "doubao_pro"), ("glm_flash", "glm_54")]:
-    a.annotate("", xy=pts[k1], xytext=pts[k0], arrowprops=dict(arrowstyle="-|>", color=MODEL_EDGE[k1], lw=LW_LINE, shrinkA=6, shrinkB=6), zorder=2)
-off = {"doubao_lite": (7, -16), "doubao_pro": (-8, 4), "glm_flash": (0, 18), "glm_54": (-8, -16)}
-ha = {"doubao_lite": "left", "doubao_pro": "right", "glm_flash": "center", "glm_54": "right"}
-for k in ks:
-    a.annotate(f"{MODEL_NAME[k]}\n{pts[k][0]:.2f} 元/千张", pts[k], xytext=off[k], textcoords="offset points",
-               ha=ha[k], fontsize=FS_SMALL, color=MODEL_EDGE[k], linespacing=1.2)
-a.set_xscale("log"); a.set_xlim(0.6, 20); a.set_ylim(2.4, 6.0)
-a.set_xticks([1, 2, 5, 10, 20]); a.set_xticklabels(["1", "2", "5", "10", "20"]); a.minorticks_off()
-a.set_xlabel("单次调用费用/(元·千张⁻¹)"); a.set_ylabel("MAE/百分点")
-save(fig, "fig4_cost_agreement")
-
-# =====================================================================
-# 图 5 重复调用稳定性：经验累积分布（ECDF）
-# =====================================================================
-L = pd.concat([load_calls(k).assign(model=k) for k in ks])
-L = L[L.uuid.isin(s.uuid)]
-wides = {k: L[L.model == k].pivot_table(index="uuid", columns="rep", values="trees_shrubs").dropna() for k in ks}
-common = sorted(set.intersection(*[set(v.index) for v in wides.values()]))
-fig, a = plt.subplots(figsize=(SINGLE, 6.6 * CM))
-LS = {"doubao_lite": "-", "doubao_pro": "--", "glm_flash": "-.", "glm_54": ":"}
-hs = []
-for k in ks:
-    sd = np.sort(wides[k].loc[common].std(axis=1, ddof=1).values)
-    yv = np.arange(1, len(sd) + 1) / len(sd)
-    a.step(sd, yv, where="post", color=MODEL_EDGE[k], lw=1.1, ls=LS[k])
-    hs.append(Line2D([], [], color=MODEL_EDGE[k], lw=1.1, ls=LS[k], label=f"{MODEL_NAME[k]}，ICC={T3b.loc[MODEL_NAME[k], 'ICC1']:.3f}"))
-a.legend(handles=hs, loc="lower right", fontsize=FS_SMALL, frameon=True, framealpha=0.9, edgecolor="none", handlelength=2.6)
-a.set_xlim(0, 12); a.set_ylim(0, 1.02)
-a.set_xlabel("3 次估计值的标准差/百分点"); a.set_ylabel("累积比例")
-save(fig, "fig5_stability")
+    a.annotate("", xy=pts[MODEL_NAME[k1]], xytext=pts[MODEL_NAME[k0]], arrowprops=dict(arrowstyle="-|>", color=MODEL_EDGE[k1], lw=LW_LINE, shrinkA=6, shrinkB=6), zorder=2)
+a.set_xscale("log"); a.set_xlim(0.01, 20); a.set_ylim(0.8, 7.2)
+a.set_xticks([0.01, 0.1, 1, 10]); a.set_xticklabels(["0.01", "0.1", "1", "10"]); a.minorticks_off()
+a.set_xlabel("边际费用/(元·千张⁻¹)"); a.set_ylabel("相对人工参照的 MAE/百分点")
+save(fig, "fig5_cost_accuracy")
 
 # =====================================================================
 # 图 6 分组偏差热力图（星号依据 50 m 网格聚类自助法 95% 置信区间）

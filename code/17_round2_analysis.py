@@ -21,7 +21,9 @@ rows = []
 calls = {k: load_calls(k) for k in ks}
 for k in ks:
     d = calls[k][calls[k].uuid.isin(w.uuid)]
-    rows.append(dict(模型=MODELS[k], 有效调用=len(d), 五的整数倍比例=(np.isclose(d.trees_shrubs % 5, 0)).mean()))
+    big = d[d.trees_shrubs >= 10]                            # 去掉 0 和很小的值，随机期望约 20%
+    rows.append(dict(模型=MODELS[k], 有效调用=len(d), 五的整数倍比例=(np.isclose(d.trees_shrubs % 5, 0)).mean(),
+                     整数比例=np.isclose(d.trees_shrubs % 1, 0).mean(), 不低于10时五的整数倍比例=np.isclose(big.trees_shrubs % 5, 0).mean()))
 t11 = pd.DataFrame(rows); t11.round(4).to_csv(OUT / "T11_rounding.csv", index=False, encoding="utf-8-sig")
 md.append(("T11 取整比例（2,873 张分析样本上的全部有效调用）", t11.round(4)))
 
